@@ -16,9 +16,10 @@ public class Optimiser {
 
 	public Operator optimise(Operator plan) {
 		// 1. Decompose the canonical plan into its components
+		boolean hasProject = (plan instanceof Project);
 		List<Attribute> projectAttrs = new ArrayList<>();
 		List<Predicate> predicates = new ArrayList<>();
-		List<NamedRelation> relations = new ArrayList<>();
+		List<Relation> relations = new ArrayList<>();
 		decompose(plan, projectAttrs, predicates, relations);
 
 		// 2. Separate value predicates (attr=val) from attribute predicates (attr=attr)
@@ -34,8 +35,8 @@ public class Optimiser {
 
 		// 3. Build a scan/select sub-tree for each relation, applying applicable val predicates
 		List<Operator> subTrees = new ArrayList<>();
-		for (NamedRelation rel : relations) {
-			Operator op = new Scan(rel);
+		for (Relation rel : relations) {
+			Operator op = new Scan((NamedRelation) rel);
 			op.accept(estimator);
 
 			for (Predicate p : valPreds) {
@@ -130,13 +131,15 @@ public class Optimiser {
 			current.accept(estimator);
 		}
 
-		// 7. Apply the projection
-		List<Attribute> freshAttrs = new ArrayList<>();
-		for (Attribute a : projectAttrs) {
-			freshAttrs.add(new Attribute(a));
+		// 7. Apply the projection (only if the canonical plan had one)
+		if (hasProject) {
+			List<Attribute> freshAttrs = new ArrayList<>();
+			for (Attribute a : projectAttrs) {
+				freshAttrs.add(new Attribute(a));
+			}
+			current = new Project(current, freshAttrs);
+			current.accept(estimator);
 		}
-		current = new Project(current, freshAttrs);
-		current.accept(estimator);
 
 		return current;
 	}
@@ -146,7 +149,7 @@ public class Optimiser {
 	 * all predicate from Select nodes, and all NamedRelations from Scan nodes.
 	 */
 	private void decompose(Operator op, List<Attribute> projectAttrs,
-			List<Predicate> predicates, List<NamedRelation> relations) {
+			List<Predicate> predicates, List<Relation> relations) {
 		if (op instanceof Project) {
 			projectAttrs.addAll(((Project) op).getAttributes());
 			decompose(((Project) op).getInput(), projectAttrs, predicates, relations);
